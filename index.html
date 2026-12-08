@@ -2627,6 +2627,10 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                     <div class="flex justify-between items-center flex-wrap gap-4 no-print">
                         <h2 class="text-lg font-bold text-slate-900 bg-white border border-slate-200 px-4 py-1.5 rounded-xl shadow-sm">Master Data Aset Medis</h2>
                         <div class="flex space-x-2" id="master-action-buttons-container"></div>
+                        <label id="master-json-import-static" class="bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition cursor-pointer">
+                            <i class="fa-solid fa-file-code mr-1.5"></i> Import Database JSON
+                            <input type="file" id="file-json-input-static" accept=".json,application/json" onchange="importDatabaseDariJSON(event)" class="hidden">
+                        </label>
                     </div>
                     <div class="glass-panel rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                         
