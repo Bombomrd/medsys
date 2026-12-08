@@ -2627,6 +2627,10 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                     <div class="flex justify-between items-center flex-wrap gap-4 no-print">
                         <h2 class="text-lg font-bold text-slate-900 bg-white border border-slate-200 px-4 py-1.5 rounded-xl shadow-sm">Master Data Aset Medis</h2>
                         <div class="flex space-x-2" id="master-action-buttons-container"></div>
+                        <label id="master-json-import-static" class="bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition cursor-pointer">
+                            <i class="fa-solid fa-file-code mr-1.5"></i> Import Database JSON
+                            <input type="file" id="file-json-input-static" accept=".json,application/json" onchange="importDatabaseDariJSON(event)" class="hidden">
+                        </label>
                     </div>
                     <div class="glass-panel rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                         
@@ -3597,13 +3601,13 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
 
     <script>
         const firebaseConfig = {
-            apiKey: "AIzaSyDVOhYxAQr8AlMDBkWP3p7nHy7SYvJVlIY",
-            authDomain: "medix2026.firebaseapp.com",
-            projectId: "medix2026",
-            storageBucket: "medix2026.firebasestorage.app",
-            messagingSenderId: "562363380999",
-            appId: "1:562363380999:web:4e54b9a9f7b2a9976c81a2",
-            measurementId: "G-HCNLCVN6Y2"
+          apiKey: "AIzaSyBvsQGksfuVT5KOdo1jpwGPQ_lvytyURZg",
+          authDomain: "medsys-602db.firebaseapp.com",
+          projectId: "medsys-602db",
+          storageBucket: "medsys-602db.firebasestorage.app",
+          messagingSenderId: "273300682751",
+          appId: "1:273300682751:web:572b18516e181a1bca59ca",
+          measurementId: "G-JZZ6GC32F5"
         };
         
         if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
@@ -6257,6 +6261,7 @@ function renderMaintenanceHistory() {
                     const buttons = [];
                     if (masterExport) buttons.push(`<button onclick="exportKeExcelMassal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition"><i class="fa-solid fa-file-excel mr-1.5"></i> Export Excel</button>`);
                     if (masterImport) buttons.push(`<label class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition cursor-pointer"><i class="fa-solid fa-file-arrow-up mr-1.5"></i> Import Excel<input type="file" id="file-excel-input" accept=".xlsx,.xls,.csv" onchange="importDataDariExcel(event)" class="hidden"></label>`);
+                    if (canonicalRole(currentActiveRole) === 'Admin') buttons.push(`<label class="bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition cursor-pointer"><i class="fa-solid fa-file-code mr-1.5"></i> Import Database JSON<input type="file" id="file-json-input" accept=".json,application/json" onchange="importDatabaseDariJSON(event)" class="hidden"></label>`);
                     if (masterTambah) buttons.push(`<button onclick="openModalAlatManual()" class="bg-gradient-to-r from-blue-600 to-cyan-600 text-white px-4 py-1.5 rounded-xl text-xs font-semibold hover:from-blue-700 transition shadow"><i class="fa-solid fa-plus mr-1"></i> Tambah Manual</button>`);
                     if (masterRead && canonicalRole(currentActiveRole) === 'Admin') buttons.push(`<button onclick="cetakLabelBarcodeMassalPdf()" class="bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition" title="Khusus Admin"><i class="fa-solid fa-qrcode mr-1.5"></i> Download Semua Barcode</button>`);
                     containerMasterAction.innerHTML = buttons.join('');
@@ -9091,6 +9096,70 @@ function renderMaintenanceHistory() {
             } catch (error) {
                 console.error('Import Master Data Aset gagal:', error);
                 showToast('Import gagal: ' + (error.message || 'format file tidak valid.'), 'error');
+            } finally {
+                if (input) input.value = '';
+            }
+        }
+
+        // Import Database JSON ke Firestore. Data di-merge/upsert, tidak menghapus dokumen lama.
+        async function importDatabaseDariJSON(event) {
+            const input = event?.target;
+            const file = input?.files?.[0];
+            if (!file) return;
+            if (canonicalRole(currentActiveRole) !== 'Admin') {
+                showToast('Hanya Admin yang dapat mengimpor Database JSON.', 'error');
+                if (input) input.value = '';
+                return;
+            }
+            const allowedCollections = ['dataAlat', 'dataKalibrasi', 'dataPerbaikan', 'dataPM', 'dataInspeksi'];
+            try {
+                showToast('Membaca Database JSON...', 'info');
+                const parsed = JSON.parse(await file.text());
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    throw new Error('Format JSON harus berupa objek dengan daftar dataAlat.');
+                }
+                if (!Array.isArray(parsed.dataAlat)) {
+                    throw new Error('JSON tidak memiliki array "dataAlat" yang valid.');
+                }
+                const totalAssets = parsed.dataAlat.length;
+                if (!totalAssets) throw new Error('Daftar dataAlat kosong. Tidak ada aset untuk diimpor.');
+                const totalRows = allowedCollections.reduce((sum, name) => sum + (Array.isArray(parsed[name]) ? parsed[name].length : 0), 0);
+                const confirmed = confirm(
+                    `Import Database JSON ke Firestore?\n\n` +
+                    `Aset: ${totalAssets}\n` +
+                    `Total seluruh data: ${totalRows}\n\n` +
+                    `Data akan ditambahkan atau diperbarui berdasarkan ID dokumen. Data lama yang tidak ada di file TIDAK dihapus.`
+                );
+                if (!confirmed) return;
+
+                let imported = 0;
+                for (const collectionName of allowedCollections) {
+                    const rows = Array.isArray(parsed[collectionName]) ? parsed[collectionName] : [];
+                    for (let start = 0; start < rows.length; start += 450) {
+                        const batch = db.batch();
+                        const chunk = rows.slice(start, start + 450);
+                        chunk.forEach((record, index) => {
+                            if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+                            const rawId = record.id ?? record.kode ?? record.kodeAlat ?? record.ID;
+                            const docId = rawId == null || String(rawId).trim() === ''
+                                ? db.collection(collectionName).doc().id
+                                : String(rawId).trim();
+                            const payload = { ...record };
+                            delete payload.id;
+                            batch.set(db.collection(collectionName).doc(docId), {
+                                ...payload,
+                                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                            }, { merge: true });
+                        });
+                        await batch.commit();
+                        imported += chunk.length;
+                    }
+                }
+                showToast(`Import JSON berhasil. ${imported} data diproses, termasuk ${totalAssets} aset.`, 'success');
+                console.info('Import Database JSON selesai:', { totalAssets, totalRows, imported });
+            } catch (error) {
+                console.error('Import Database JSON gagal:', error);
+                showToast('Import JSON gagal: ' + (error.message || 'file tidak valid atau akses Firestore ditolak.'), 'error');
             } finally {
                 if (input) input.value = '';
             }
