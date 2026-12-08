@@ -3617,8 +3617,16 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
 
         // Untuk komputer/HP bersama, gunakan SESSION: refresh tetap masuk,
         // tetapi sesi tidak dipertahankan setelah tab/browser ditutup.
-        auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)
-            .catch(error => console.warn('Persistence Auth gagal diatur:', error.code || error.message));
+        // Pastikan mode persistence selesai diatur sebelum proses sign-in dimulai.
+        const authPersistenceReady = auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)
+            .catch(error => {
+                console.warn('Persistence Auth gagal diatur:', error.code || error.message);
+                throw error;
+            });
+
+        // Login manual menunggu callback onAuthStateChanged sampai profil Firestore,
+        // hak akses, listener, dan tampilan aplikasi selesai disiapkan.
+        let authStateLoginWaiter = null;
 
         // Cache Firestore di perangkat agar pembukaan berikutnya lebih cepat.
         let firestorePersistenceReady = false;
@@ -3763,16 +3771,33 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
         }
 
         async function loginWithFirebaseAuth(email, password) {
-            // Auth saja di sini. Profil Firestore dimuat SATU kali oleh
-            // auth.onAuthStateChanged(), sehingga proses login tidak melakukan
-            // pembacaan users dua kali.
+            // Tunggu pengaturan sesi selesai agar sign-in tidak berjalan bersamaan
+            // dengan perubahan persistence Firebase Authentication.
             try {
+                await authPersistenceReady;
+
+                // Siapkan waiter SEBELUM signIn agar tidak kehilangan event auth.
+                let resolveAuthState;
+                let rejectAuthState;
+                const authStateReady = new Promise((resolve, reject) => {
+                    resolveAuthState = resolve;
+                    rejectAuthState = reject;
+                });
+                authStateLoginWaiter = {
+                    resolve: resolveAuthState,
+                    reject: rejectAuthState
+                };
+
                 const credential = await auth.signInWithEmailAndPassword(
                     email,
                     password
                 );
+
+                // Jangan mengembalikan hasil login sebelum profil dan UI siap.
+                await authStateReady;
                 return credential.user;
             } catch (error) {
+                if (authStateLoginWaiter) authStateLoginWaiter = null;
                 console.error("Firebase Authentication Error:", error);
                 throw error;
             }
@@ -5188,9 +5213,15 @@ async function logoutFirebase() {
                     );
         
                 if (!userData) {
-        
+                    const profileError = new Error(
+                        'Login Firebase berhasil, tetapi profil users/{UID} tidak ditemukan, tidak aktif, atau tidak dapat dibaca. Periksa dokumen users pada project medsys-602db dan Firestore Rules.'
+                    );
+                    profileError.code = 'medsys/profile-unavailable';
+                    if (authStateLoginWaiter) {
+                        authStateLoginWaiter.reject(profileError);
+                        authStateLoginWaiter = null;
+                    }
                     await auth.signOut();
-        
                     return;
                 }
         
@@ -5272,9 +5303,17 @@ async function logoutFirebase() {
                 console.log(
                     "Session MEDSYS siap."
                 );
-        
+
+                if (authStateLoginWaiter) {
+                    authStateLoginWaiter.resolve(firebaseUser);
+                    authStateLoginWaiter = null;
+                }
         
             } catch (error) {
+                if (authStateLoginWaiter) {
+                    authStateLoginWaiter.reject(error);
+                    authStateLoginWaiter = null;
+                }
         
                 console.error(
                     "Gagal memulihkan session Firebase:",
@@ -6325,13 +6364,32 @@ function renderMaintenanceHistory() {
         
                 } else if (
                     error &&
-                    error.code ===
-                    'auth/wrong-password'
+                    (error.code === 'auth/wrong-password' ||
+                     error.code === 'auth/invalid-credential')
                 ) {
-        
                     pesan =
-                        "Password salah.";
-        
+                        "Email atau password tidak sesuai dengan akun di Firebase Authentication project medsys-602db.";
+
+                } else if (
+                    error &&
+                    error.code === 'auth/too-many-requests'
+                ) {
+                    pesan =
+                        "Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba kembali.";
+
+                } else if (
+                    error &&
+                    error.code === 'auth/network-request-failed'
+                ) {
+                    pesan =
+                        "Koneksi ke Firebase gagal. Periksa internet lalu coba kembali.";
+
+                } else if (
+                    error &&
+                    error.code === 'medsys/profile-unavailable'
+                ) {
+                    pesan = error.message;
+
                 } else if (
                     error &&
                     error.code ===
