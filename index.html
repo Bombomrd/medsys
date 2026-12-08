@@ -6257,6 +6257,7 @@ function renderMaintenanceHistory() {
                     const buttons = [];
                     if (masterExport) buttons.push(`<button onclick="exportKeExcelMassal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition"><i class="fa-solid fa-file-excel mr-1.5"></i> Export Excel</button>`);
                     if (masterImport) buttons.push(`<label class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition cursor-pointer"><i class="fa-solid fa-file-arrow-up mr-1.5"></i> Import Excel<input type="file" id="file-excel-input" accept=".xlsx,.xls,.csv" onchange="importDataDariExcel(event)" class="hidden"></label>`);
+                    if (masterImport) buttons.push(`<label class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition cursor-pointer"><i class="fa-solid fa-file-import mr-1.5"></i> Import Database JSON<input type="file" id="file-json-input" accept=".json,application/json" onchange="importDatabaseJSON(event)" class="hidden"></label>`);
                     if (masterTambah) buttons.push(`<button onclick="openModalAlatManual()" class="bg-gradient-to-r from-blue-600 to-cyan-600 text-white px-4 py-1.5 rounded-xl text-xs font-semibold hover:from-blue-700 transition shadow"><i class="fa-solid fa-plus mr-1"></i> Tambah Manual</button>`);
                     if (masterRead && canonicalRole(currentActiveRole) === 'Admin') buttons.push(`<button onclick="cetakLabelBarcodeMassalPdf()" class="bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center shadow transition" title="Khusus Admin"><i class="fa-solid fa-qrcode mr-1.5"></i> Download Semua Barcode</button>`);
                     containerMasterAction.innerHTML = buttons.join('');
@@ -9011,6 +9012,70 @@ function renderMaintenanceHistory() {
                 return credential.user;
             } finally {
                 try { await secondaryAuth.signOut(); } catch (e) {}
+            }
+        }
+
+        // Import database JSON MEDSYS ke koleksi Firestore yang sesuai.
+        // Mempertahankan ID dokumen; merge:true mencegah penghapusan dokumen lain.
+        async function importDatabaseJSON(event) {
+            const input = event?.target;
+            const file = input?.files?.[0];
+            if (!file) return;
+            try {
+                if (canonicalRole(currentActiveRole) !== 'Admin') {
+                    throw new Error('Hanya Admin yang dapat mengimpor database JSON.');
+                }
+                if (!auth.currentUser) {
+                    throw new Error('Sesi Firebase tidak aktif. Silakan login kembali.');
+                }
+                const raw = await file.text();
+                const parsed = JSON.parse(raw);
+                const allowedCollections = ['dataAlat', 'dataKalibrasi', 'dataPerbaikan', 'dataPM', 'dataInspeksi'];
+                const available = allowedCollections.filter(name => Array.isArray(parsed[name]) && parsed[name].length > 0);
+                if (!available.length) {
+                    throw new Error('JSON tidak memiliki array data yang dikenali (dataAlat, dataKalibrasi, dataPerbaikan, dataPM, dataInspeksi).');
+                }
+                const invalid = allowedCollections.filter(name => parsed[name] !== undefined && !Array.isArray(parsed[name]));
+                if (invalid.length) throw new Error('Format koleksi tidak valid: ' + invalid.join(', '));
+                const total = available.reduce((sum, name) => sum + parsed[name].length, 0);
+                const asetCount = Array.isArray(parsed.dataAlat) ? parsed.dataAlat.length : 0;
+                const ringkasan = available.map(name => `${name}: ${parsed[name].length}`).join('\n');
+                const lanjut = await medsysConfirm({
+                    title: 'Konfirmasi Import Database JSON',
+                    message: `File: ${file.name}\nTotal dokumen: ${total}\n${ringkasan}\n\nData dengan ID sama akan diperbarui (merge). Dokumen lain tidak dihapus. Lanjutkan?`,
+                    okText: 'Ya, Import',
+                    cancelText: 'Batal',
+                    icon: 'fa-database'
+                });
+                if (!lanjut) return;
+
+                showToast(`Memulai import ${total} dokumen ke Firestore...`, 'info');
+                let imported = 0;
+                for (const collectionName of available) {
+                    const rows = parsed[collectionName];
+                    for (let i = 0; i < rows.length; i += 450) {
+                        const batch = db.batch();
+                        const chunk = rows.slice(i, i + 450);
+                        chunk.forEach((row, index) => {
+                            if (!row || typeof row !== 'object' || Array.isArray(row)) {
+                                throw new Error(`Data ${collectionName} nomor ${i + index + 1} bukan objek JSON yang valid.`);
+                            }
+                            const docId = row.id !== undefined && row.id !== null ? String(row.id).trim() : '';
+                            if (!docId) throw new Error(`Data ${collectionName} nomor ${i + index + 1} tidak memiliki ID. Import dibatalkan agar ID aset tidak berubah.`);
+                            if (docId.includes('/')) throw new Error(`ID dokumen tidak valid pada ${collectionName}: ${docId}`);
+                            batch.set(db.collection(collectionName).doc(docId), row, { merge: true });
+                        });
+                        await batch.commit();
+                        imported += chunk.length;
+                    }
+                }
+                showToast(`Import berhasil: ${imported} dokumen masuk ke Firestore (${asetCount} aset medis).`, 'success');
+                console.info('Import database JSON MEDSYS selesai:', { file: file.name, imported, collections: available });
+            } catch (error) {
+                console.error('Import database JSON MEDSYS gagal:', error);
+                showToast('Import JSON gagal: ' + (error.message || 'Periksa format JSON dan Security Rules Firestore.'), 'error');
+            } finally {
+                if (input) input.value = '';
             }
         }
 
