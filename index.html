@@ -9760,8 +9760,18 @@ function renderMaintenanceHistory() {
                     { facingMode: "environment" }, { fps: 10, qrbox: { width: 200, height: 200 } },
                     (decodedText) => {
                         tutupModalScanQrPublik();
-                        let targetAlatId = decodedText.trim();
-                        if (decodedText.includes("?alat=")) { targetAlatId = decodedText.split("?alat=")[1].trim(); }
+                        let targetAlatId = String(decodedText || '').trim();
+
+                        // QR MEDSYS dapat berisi URL lengkap (?alat=...) atau ID/nomor seri langsung.
+                        try {
+                            const qrUrl = new URL(targetAlatId, window.location.href);
+                            const idDariUrl = qrUrl.searchParams.get('alat');
+                            if (idDariUrl) targetAlatId = idDariUrl.trim();
+                        } catch (error) {
+                            // Jika isi QR bukan URL, gunakan teks hasil scan apa adanya.
+                        }
+
+                        try { targetAlatId = decodeURIComponent(targetAlatId).trim(); } catch (error) {}
                         bukaKartuPemeliharaanPublik(targetAlatId);
                     },
                     (errorMessage) => {}
@@ -9775,15 +9785,49 @@ function renderMaintenanceHistory() {
             } else { document.getElementById('modal-scanner-publik').classList.add('hidden'); }
         }
         
-        function bukaKartuPemeliharaanPublik(alatId) {
-            if (!dataAlat || dataAlat.length === 0) { showToast("Data aset sedang dimuat dari server...", "info"); return; }
-            const alat = dataAlat.find(a => a.id == alatId || a.seri == alatId);
-            if (!alat) { showToast("ID / Seri alat tidak ditemukan di dalam database!", "error"); return; }
+        async function bukaKartuPemeliharaanPublik(alatId) {
+            const nilaiScan = String(alatId || '').trim();
+            if (!nilaiScan) {
+                showToast("Isi barcode kosong atau tidak terbaca.", "error");
+                return;
+            }
+
+            // Gunakan cache dataAlat terlebih dahulu. Jika kosong atau aset tidak
+            // ditemukan, ambil snapshot terbaru langsung dari Firestore.
+            let daftarAset = Array.isArray(dataAlat) ? dataAlat : [];
+            let alat = daftarAset.find(a =>
+                String(a.id || '').trim().toLowerCase() === nilaiScan.toLowerCase() ||
+                String(a.seri || '').trim().toLowerCase() === nilaiScan.toLowerCase()
+            );
+
+            if (!alat) {
+                try {
+                    if (!db) throw new Error("Koneksi database belum siap.");
+                    const snapshotAset = await db.collection("dataAlat").get();
+                    daftarAset = [];
+                    snapshotAset.forEach(doc => daftarAset.push({ id: doc.id, ...doc.data() }));
+                    dataAlat = daftarAset;
+                    alat = daftarAset.find(a =>
+                        String(a.id || '').trim().toLowerCase() === nilaiScan.toLowerCase() ||
+                        String(a.seri || '').trim().toLowerCase() === nilaiScan.toLowerCase()
+                    );
+                } catch (error) {
+                    console.error("Gagal memuat aset untuk scan barcode:", error);
+                    showToast("Data aset gagal dimuat dari Firestore. Periksa koneksi dan izin baca dataAlat.", "error");
+                    return;
+                }
+            }
+
+            if (!alat) {
+                showToast("ID / Nomor Seri alat tidak ditemukan di database MEDSYS.", "error");
+                return;
+            }
+
             const authGate = document.getElementById('auth-gate-screen');
             if (authGate) authGate.classList.add('hidden');
             const sidebar = document.getElementById('app-sidebar');
             if (sidebar) sidebar.style.display = 'none';
-            currentActiveRole = "User"; 
+            currentActiveRole = "User";
             bukaKartuPemeliharaan(alat.id);
             setTimeout(() => {
                 const modalKartuHeader = document.querySelector('#modal-kartu .bg-slate-100');
