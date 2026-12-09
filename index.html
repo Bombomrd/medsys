@@ -3365,7 +3365,7 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                     <p class="font-semibold text-slate-500 text-[10px]">PJ IPSRS Alkes</p>
                     <div class="border border-dashed border-slate-300 rounded bg-slate-50 h-16 print:h-14 relative overflow-hidden"><canvas id="sig-pj" class="w-full h-full absolute inset-0 z-10"></canvas></div>
                     <button type="button" onclick="clearCanvasSignature('sig-pj')" class="no-print text-[9px] bg-rose-50 text-rose-700 px-2 py-0.5 rounded border border-rose-200" id="btn-clear-sig-pj">Hapus</button>
-                    <div id="dlk-nama-pj" class="pt-0.5 font-bold text-slate-800 border-b border-slate-300 pb-0.5 text-[10px]">Arrief Nurcahyo, S.Tr.Em.</div>
+                    <div id="dlk-nama-pj" class="pt-0.5 font-bold text-slate-800 border-b border-slate-300 pb-0.5 text-[10px]">Rahmat Darmawan</div>
                 </div>
             </div>
 
@@ -7290,7 +7290,7 @@ function renderMaintenanceHistory() {
                 ttdPJ: document.getElementById('sig-pj')?.toDataURL() || '',
                 teknisiTtd: tekNama,
                 saksiTtd: document.getElementById('dlk-select-nama-saksi')?.value || '',
-                pjTtd: 'Arrief Nurcahyo, S.Tr.Em.',
+                pjTtd: 'Rahmat Darmawan',
                 fotoAlat: stringFotoBase64 || '-',
                 fotoBefore: stringFotoBeforeBase64 || '-',
                 paramAlatKerja: JSON.stringify(terpakaiAlatKerja),
@@ -7677,7 +7677,7 @@ function renderMaintenanceHistory() {
             });
 
             const pj = document.getElementById('dlk-nama-pj');
-            if (pj) pj.textContent = 'Arrief Nurcahyo, S.Tr.Em.';
+            if (pj) pj.textContent = 'Rahmat Darmawan';
         }
 
         window.addEventListener('afterprint', () => {
@@ -7841,7 +7841,7 @@ function renderMaintenanceHistory() {
             { keys: ['instalasi laundry', 'laundry'], nama: 'You Lisma Wulan Dari Beru Bangun, S. Si.' }
         ];
 
-        const MEDSYS_PENANGGUNG_JAWAB_ALKES = 'Arrief Nurcahyo, S.Tr.Em.';
+        const MEDSYS_PENANGGUNG_JAWAB_ALKES = 'Rahmat Darmawan';
 
         function setPenanggungJawabAlkesOtomatis() {
             const kandidatIds = [
@@ -8049,9 +8049,9 @@ function renderMaintenanceHistory() {
             const selTek = document.getElementById('dlk-select-nama-teknisi');
             if(selTek) {
                 const teknisiLk = [
-                    'Arrief Nurcahyo, S.Tr.Em.',
-                    'Nabilah Azhar Ardiyana, S.Tr.TEM.',
-                    'Baits Abdul Pattah, A.Md.T'
+                    'Teknisi 1',
+                    'Teknisi 2',
+                    'Teknisi 3'
                 ];
                 const nilaiLama = selTek.value;
                 selTek.innerHTML = `<option value="">-- PILIH TEKNISI --</option>` +
