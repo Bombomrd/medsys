@@ -6460,9 +6460,17 @@ function renderMaintenanceHistory() {
                     });
                 }
 
+                // Grafik sebaran hanya memakai field ruangan dari data aset.
+                // Field izin edar/lokasi lain, kode AKD/AKL, dan nomor seri tidak dipakai.
                 const hitungRuangan = {};
                 dataAlat.forEach(a => {
-                    let namaRuang = a.ruangan || a.edar || a.lokasi || 'Umum';
+                    const nilaiRuangan = (a && a.ruangan != null) ? String(a.ruangan).trim() : '';
+                    if (!nilaiRuangan) return;
+
+                    const namaRuang = nilaiRuangan.replace(/\s+/g, ' ');
+                    // Abaikan nilai yang tampak seperti kode alat/izin edar atau nomor seri.
+                    if (/^(AKD|AKL)\b/i.test(namaRuang) || /^\d{5,}$/.test(namaRuang)) return;
+
                     hitungRuangan[namaRuang] = (hitungRuangan[namaRuang] || 0) + 1;
                 });
 
