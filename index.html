@@ -3923,6 +3923,7 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                     populasikanDropdownAlatDiKalibrasi();
                     populasikanDropdownAlatDiWorksheet();
                     populasikanDropdownEtiketAlat();
+                    prosesBarcodeTertundaJikaSiap();
                 },
                 (error) => console.error("Listener dataAlat gagal:", error)
             ));
@@ -3933,6 +3934,7 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                     querySnapshot.forEach((doc) => dataKalibrasi.push({ id: doc.id, ...doc.data() }));
                     evaluasiJatuhTempoKalibrasiMassal();
                     jadwalkanRenderAll();
+                    refreshKartuPemeliharaanJikaTerbuka();
                 },
                 (error) => console.error("Listener dataKalibrasi gagal:", error)
             ));
@@ -4047,6 +4049,7 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                     renderGrafikTrenKerusakan();
                     renderRekapanEMTable();
                     jadwalkanRekonsiliasiStatusAset();
+                    refreshKartuPemeliharaanJikaTerbuka();
                 },
                 (error) => console.error("Listener lembarKerja gagal:", error)
             ));
@@ -6113,6 +6116,8 @@ function renderMaintenanceHistory() {
         
         let dataBukuPetunjuk = [];
         let html5QrCodeScanner = null;
+        // ID dari QR disimpan sampai Firebase login + listener aset siap.
+        let pendingBarcodeAlatId = "";
         let riwayatNavigasiTab = ['dashboard'];
         
         let dataAlat = []; let dataKalibrasi = []; let dataPerbaikan = []; let dataPM = []; let dataInspeksi = []; let dataTiket = []; let dataUserSistem = []; let dataKeluhanLog = [];
@@ -9560,7 +9565,7 @@ function renderMaintenanceHistory() {
             const qrContainer = document.getElementById('qrcode-container');
             if (qrContainer) {
                 qrContainer.innerHTML = ""; 
-                const targetUrl = window.location.origin + window.location.pathname + "?alat=" + alatId;
+                const targetUrl = window.location.origin + window.location.pathname + "?alat=" + encodeURIComponent(String(alatId));
                 new QRCode(qrContainer, { text: targetUrl, width: 90, height: 90, colorDark : "#000000", colorLight : "#ffffff", correctLevel : QRCode.CorrectLevel.H });
             }
             
@@ -9802,6 +9807,23 @@ function renderMaintenanceHistory() {
             } else { document.getElementById('modal-scanner-publik').classList.add('hidden'); }
         }
         
+        function prosesBarcodeTertundaJikaSiap() {
+            if (!pendingBarcodeAlatId) return;
+            if (!auth || !auth.currentUser) return;
+            if (!Array.isArray(dataAlat) || dataAlat.length === 0) return;
+            const id = pendingBarcodeAlatId;
+            pendingBarcodeAlatId = "";
+            bukaKartuPemeliharaanPublik(id);
+        }
+
+        function refreshKartuPemeliharaanJikaTerbuka() {
+            const modal = document.getElementById('modal-kartu');
+            const id = globalSelectedAlatIdForLog || globalSelectedAlatIdUntukLog;
+            if (modal && !modal.classList.contains('hidden') && id) {
+                bukaKartuPemeliharaan(id);
+            }
+        }
+
         async function bukaKartuPemeliharaanPublik(alatId) {
             const nilaiScan = String(alatId || '').trim();
             if (!nilaiScan) {
@@ -9809,8 +9831,16 @@ function renderMaintenanceHistory() {
                 return;
             }
 
-            // Gunakan cache dataAlat terlebih dahulu. Jika kosong atau aset tidak
-            // ditemukan, ambil snapshot terbaru langsung dari Firestore.
+            // Firestore MEDSYS memakai autentikasi. Pengguna login terlebih dahulu,
+            // lalu kartu dibuka otomatis setelah listener data aset siap.
+            if (!auth || !auth.currentUser || !currentUser) {
+                pendingBarcodeAlatId = nilaiScan;
+                const authGate = document.getElementById('auth-gate-screen');
+                if (authGate) authGate.classList.remove('hidden');
+                showToast("Barcode terbaca. Silakan login MEDSYS; rekam jejak alat akan dibuka otomatis setelah login.", "info");
+                return;
+            }
+
             let daftarAset = Array.isArray(dataAlat) ? dataAlat : [];
             let alat = daftarAset.find(a =>
                 String(a.id || '').trim().toLowerCase() === nilaiScan.toLowerCase() ||
@@ -9830,29 +9860,19 @@ function renderMaintenanceHistory() {
                     );
                 } catch (error) {
                     console.error("Gagal memuat aset untuk scan barcode:", error);
-                    showToast("Data aset gagal dimuat dari Firestore. Periksa koneksi dan izin baca dataAlat.", "error");
+                    showToast("Data aset gagal dimuat. Periksa koneksi dan izin baca dataAlat di Firestore.", "error");
                     return;
                 }
             }
 
             if (!alat) {
-                showToast("ID / Nomor Seri alat tidak ditemukan di database MEDSYS.", "error");
+                showToast("ID / Nomor Seri alat tidak ditemukan di database MEDSYS: " + nilaiScan, "error");
                 return;
             }
 
             const authGate = document.getElementById('auth-gate-screen');
             if (authGate) authGate.classList.add('hidden');
-            const sidebar = document.getElementById('app-sidebar');
-            if (sidebar) sidebar.style.display = 'none';
-            currentActiveRole = "User";
             bukaKartuPemeliharaan(alat.id);
-            setTimeout(() => {
-                const modalKartuHeader = document.querySelector('#modal-kartu .bg-slate-100');
-                if (modalKartuHeader) {
-                    const tombolTutup = modalKartuHeader.querySelector('button');
-                    if (tombolTutup) tombolTutup.style.display = 'none';
-                }
-            }, 100);
         }
 
         async function cetakLabelBarcodeMassalPdf() {
@@ -10399,7 +10419,7 @@ body { overflow-x: hidden !important; }
                                 const container = document.getElementById("qrcode-" + idx);
                                 if(container) {
                                     new QRCode(container, {
-                                        text: originUrl + "?alat=" + alat.id,
+                                        text: originUrl + "?alat=" + encodeURIComponent(String(alat.id)),
                                         width: 80, height: 80, colorDark : "#000000", colorLight : "#ffffff", correctLevel : QRCode.CorrectLevel.H
                                     });
                                 }
@@ -10465,12 +10485,14 @@ body { overflow-x: hidden !important; }
              const urlParams = new URLSearchParams(window.location.search);
              const scanAlatId = urlParams.get('alat');
              if (scanAlatId && scanAlatId.trim() !== "") {
-                 const cekDataInterval = setInterval(() => {
-                     if (dataAlat && dataAlat.length > 0) {
-                         clearInterval(cekDataInterval);
-                         bukaKartuPemeliharaanPublik(scanAlatId);
-                     }
-                 }, 300);
+                 pendingBarcodeAlatId = scanAlatId.trim();
+                 if (auth && auth.currentUser && dataAlat.length > 0) {
+                     prosesBarcodeTertundaJikaSiap();
+                 } else {
+                     const authGate = document.getElementById('auth-gate-screen');
+                     if (authGate) authGate.classList.remove('hidden');
+                     showToast("Barcode alat terdeteksi. Login untuk membuka rekam jejak pemeliharaan.", "info");
+                 }
              }
         };
 
