@@ -6460,17 +6460,18 @@ function renderMaintenanceHistory() {
                     });
                 }
 
-                // Grafik sebaran hanya memakai field ruangan dari data aset.
-                // Field izin edar/lokasi lain, kode AKD/AKL, dan nomor seri tidak dipakai.
+                // Sebaran ruangan: gunakan field lokasi ruangan yang memang dipakai
+                // pada form aset MEDSYS (ruangan/lokasi/unit), jangan pernah memakai izin edar.
                 const hitungRuangan = {};
                 dataAlat.forEach(a => {
-                    const nilaiRuangan = (a && a.ruangan != null) ? String(a.ruangan).trim() : '';
-                    if (!nilaiRuangan) return;
-
-                    const namaRuang = nilaiRuangan.replace(/\s+/g, ' ');
-                    // Abaikan nilai yang tampak seperti kode alat/izin edar atau nomor seri.
-                    if (/^(AKD|AKL)\b/i.test(namaRuang) || /^\d{5,}$/.test(namaRuang)) return;
-
+                    if (!a || typeof a !== 'object') return;
+                    const kandidat = a.ruangan || a.lokasi || a.unit || a.instalasi || a.namaRuangan || a.namaUnit || '';
+                    const namaRuang = String(kandidat).trim().replace(/\s+/g, ' ');
+                    if (!namaRuang || namaRuang === '-' || namaRuang.toLowerCase() === 'umum') return;
+                    // Singkirkan kode AKD/AKL, nomor izin edar, dan nomor seri numerik.
+                    if (/^(?:AKD|AKL)\b/i.test(namaRuang) || /^\d{5,}$/.test(namaRuang)) return;
+                    // Kode alfanumerik panjang tanpa spasi juga bukan nama ruangan.
+                    if (/^[A-Z0-9-]{8,}$/i.test(namaRuang) && /\d/.test(namaRuang)) return;
                     hitungRuangan[namaRuang] = (hitungRuangan[namaRuang] || 0) + 1;
                 });
 
@@ -6479,8 +6480,9 @@ function renderMaintenanceHistory() {
                 const skorRuangan = ruanganTerurut.map(item => item[1]);
 
                 const ctxRuangan = document.getElementById('chartSebaranRuangan');
-                if (ctxRuangan && labelRuangan.length > 0) {
-                    if (instanceChartRuangan) instanceChartRuangan.destroy();
+                if (ctxRuangan) {
+                    if (instanceChartRuangan) { instanceChartRuangan.destroy(); instanceChartRuangan = null; }
+                    if (labelRuangan.length > 0) {
                     const ctx = ctxRuangan.getContext('2d');
                     const gradient = ctx.createLinearGradient(0, 0, 500, 0);
                     gradient.addColorStop(0, 'rgba(37, 99, 235, 0.85)');
@@ -6503,8 +6505,9 @@ function renderMaintenanceHistory() {
                             plugins: { legend: { display: false } }
                         }
                     });
+                    }
                 }
-            } catch (error) {}
+            } catch (error) { console.error('Gagal merender grafik sebaran ruangan:', error); }
         }
 
         // FITUR TAMBAHAN: Fungsi Render Grafik Tren Kerusakan
