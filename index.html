@@ -3947,7 +3947,10 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                         populasikanDropdownBhpWorksheet();
                         renderBhpTables();
                     },
-                    (error) => console.error("Listener bhpMaster gagal:", error)
+                    (error) => {
+                        console.error("Listener bhpMaster gagal:", error);
+                        showToast("Data BHP tidak dapat dibaca dari Firestore. Periksa Security Rules untuk bhpMaster (" + (error.code || error.message || "error") + ").", "error");
+                    }
                 ));
 
                 firestoreUnsubscribers.push(db.collection("bhpTransactions").onSnapshot(
@@ -3956,7 +3959,10 @@ body.dark-mode .medsys-mobile-filter-btn { background:#172033; color:#e2e8f0; bo
                         querySnapshot.forEach((doc) => dataBhpTransactions.push({ id: doc.id, ...doc.data() }));
                         renderBhpTables();
                     },
-                    (error) => console.error("Listener bhpTransactions gagal:", error)
+                    (error) => {
+                        console.error("Listener bhpTransactions gagal:", error);
+                        showToast("Riwayat stok BHP tidak dapat dibaca dari Firestore. Periksa Security Rules untuk bhpTransactions (" + (error.code || error.message || "error") + ").", "error");
+                    }
                 ));
             } else {
                 dataBhpMaster = [];
@@ -7323,6 +7329,11 @@ function renderMaintenanceHistory() {
                     lkRef = db.collection('lembarKerja').doc();
                 }
 
+                // Satu batch dipakai bersama untuk menyimpan LK, status aset,
+                // penutupan tiket, serta perubahan ledger BHP secara atomik.
+                // Batch harus dibuat SEBELUM operasi delete/set transaksi BHP.
+                const batch = db.batch();
+
                 // Sinkronisasi ledger BHP mengikuti versi LK yang tersimpan.
                 // Jika LK diedit, transaksi BHP lama untuk LK tersebut dihapus
                 // lalu dibuat ulang berdasarkan isian terbaru.
@@ -7377,8 +7388,6 @@ function renderMaintenanceHistory() {
                         .where('alatId', '==', alatIdRaw)
                         .get();
                 }
-
-                const batch = db.batch();
 
                 if (existingFirebaseId) {
                     batch.update(lkRef, payload);
@@ -8851,8 +8860,14 @@ function renderMaintenanceHistory() {
             base.ticket.read = !!(base.ticket.read || base.ticket.lapor || base.ticket.kerjakan || base.ticket.selesai || base.ticket.hapus);
             base.equipment.read = !!(base.equipment.read || base.equipment.maintenance || base.equipment.edit);
             base.equipment.maintenance = !!(base.equipment.maintenance || base.equipment.edit);
-            base.bhp.read = !!(base.bhp.read || base.bhp.manage || base.bhp.export);
-            if (role !== 'Admin' && role !== 'Teknisi') base.bhp = { read: false, manage: false, export: false };
+            // BHP merupakan modul operasional untuk Admin/Teknisi.
+            // Profil lama yang menyimpan bhp:false tidak boleh membuat menu
+            // hilang setelah pembaruan aplikasi; hak akses User tetap ditutup.
+            if (role === 'Admin' || role === 'Teknisi') {
+                base.bhp = { read: true, manage: true, export: true };
+            } else {
+                base.bhp = { read: false, manage: false, export: false };
+            }
             base.riwayat.read = !!(base.riwayat.read || base.riwayat.upload || base.riwayat.download || base.riwayat.hapus);
             base.akun.read = !!(base.akun.read || base.akun.edit || base.akun.nonaktifkan);
             // Equipment wajib tersedia untuk Admin/Teknisi sesuai kebijakan MEDSYS terbaru.
